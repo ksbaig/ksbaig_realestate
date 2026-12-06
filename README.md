@@ -36,6 +36,20 @@ devices, and the client-side login and visibility controls are not secure
 access control. A backend with server-side authentication is required before
 using this to manage real public listings.
 
+For sale properties, the local development server saves new JPEG, PNG, GIF and
+WebP uploads (up to 5 MB each) under `public/images/uploads/`, which is ignored
+by Git. Existing browser-stored images continue to work. Use the same browser
+and URL (for example `http://localhost:5173`) after restarting: listing details
+and image references still live in that browser's local storage. Clearing that
+storage or switching between `localhost` and `127.0.0.1` loses access to those
+references. Back up both browser data and the uploads folder if needed.
+Replacing or deleting a listing does not delete its uploaded files. This upload
+endpoint is for local development only and has no server-side admin authentication;
+it is unavailable in production builds. Do not expose the development server
+to a network. On the deployed site, images continue to be stored in browser
+storage. Shared production uploads require an authenticated backend and durable
+storage.
+
 The six properties in `src/components/SaleListings.tsx` are explicitly labelled
 fictional demos with placeholder images and sample prices, not live inventory.
 No third-party reference listings or photos are published. Replace the demo data

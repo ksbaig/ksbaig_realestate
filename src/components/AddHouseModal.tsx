@@ -47,10 +47,10 @@ export function AddHouseModal({ onAddHouse }: AddHouseModalProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>Add New Property</AlertDialogTitle>
             <AlertDialogDescription>
-              Fill in the property details and upload images. Listings are saved in this browser.
+              Listings are saved in this browser. Images are saved locally on the development server,
+              or in this browser on the deployed site.
             </AlertDialogDescription>
           </AlertDialogHeader>
-
           <AddHouseForm onSubmit={handleSubmit} onCancel={() => setOpen(false)} />
         </AlertDialogContent>
       </AlertDialog>

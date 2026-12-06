@@ -15,6 +15,8 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 async function renderListings(component = SaleListings, heading = "Houses for Sale") {
@@ -150,6 +152,67 @@ describe("Sale listings", () => {
     sessionStorage.clear();
     await renderListings();
     expect(screen.getByRole("heading", { name: "Updated home" })).toBeVisible();
+  });
+
+  it("saves an uploaded image URL and displays it after reopening the listings", async () => {
+    sessionStorage.setItem("ksbaig_admin_session", "authenticated");
+    const url = "/images/uploads/12345678-1234-4123-8123-123456789abc.png";
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ url }) });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => "blob:preview"),
+      revokeObjectURL: vi.fn(),
+    }));
+    await renderListings();
+    fireEvent.click(screen.getByRole("button", { name: "Edit 3 Marla Family Home" }));
+    const image = new File(["image"], "home.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Upload Images"), { target: { files: [image] } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/__local-image-upload", {
+      method: "POST", headers: { "Content-Type": "image/png" }, body: image,
+    }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("ksbaig_sale_demo_changes")!)["demo-1"].imageUrls).toEqual([url]));
+    cleanup();
+    await renderListings();
+    const card = screen.getByRole("heading", { name: "3 Marla Family Home" }).closest("article")!;
+    expect(within(card).getByRole("img")).toHaveAttribute("src", url);
+  });
+
+  it("stores images in the browser in production without calling the local upload server", async () => {
+    vi.stubEnv("DEV", false);
+    sessionStorage.setItem("ksbaig_admin_session", "authenticated");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => "blob:preview"),
+      revokeObjectURL: vi.fn(),
+    }));
+    await renderListings();
+    fireEvent.click(screen.getByRole("button", { name: "Edit 3 Marla Family Home" }));
+    fireEvent.change(screen.getByLabelText("Upload Images"), {
+      target: { files: [new File(["image"], "home.png", { type: "image/png" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("ksbaig_sale_demo_changes")!)["demo-1"].imageUrls[0]).toMatch(/^data:image\/png;base64,/));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not save the property when an image upload fails", async () => {
+    sessionStorage.setItem("ksbaig_admin_session", "authenticated");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => "blob:preview"),
+      revokeObjectURL: vi.fn(),
+    }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderListings();
+    fireEvent.click(screen.getByRole("button", { name: "Edit 3 Marla Family Home" }));
+    fireEvent.change(screen.getByLabelText("Upload Images"), {
+      target: { files: [new File(["image"], "home.png", { type: "image/png" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the image");
+    expect(localStorage.getItem("ksbaig_sale_demo_changes")).toBeNull();
   });
 
   it("persists edits, hiding and confirmed deletion of demo properties", async () => {

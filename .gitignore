@@ -16,6 +16,7 @@ dist-ssr
 *.local
 .output
 .wrangler
+public/images/uploads/
 
 # Editor directories and files
 .vscode/*

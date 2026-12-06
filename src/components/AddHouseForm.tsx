@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,25 +21,30 @@ export function AddHouseForm({ onSubmit, onCancel, initialValues }: AddHouseForm
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [invalidImages, setInvalidImages] = useState(false);
+
+  useEffect(() => () => {
+    previewUrls.forEach((url) => URL.revokeObjectURL(url));
+  }, [previewUrls]);
 
   const handleImagesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    const invalidSize = files.some((file) => file.size > 5 * 1024 * 1024);
+    const invalidType = files.some((file) => import.meta.env.DEV
+      ? !["image/jpeg", "image/png", "image/gif", "image/webp"].includes(file.type)
+      : !file.type.startsWith("image/"));
+    if (invalidSize || invalidType) {
+      setImages([]);
+      setPreviewUrls([]);
+      e.target.value = "";
+      setInvalidImages(true);
+      setError(invalidSize ? "Each image must be no larger than 5 MB." : import.meta.env.DEV ? "Choose JPEG, PNG, GIF or WebP images." : "Please select only image files.");
+      return;
+    }
 
-    const validFiles = files.filter(file => {
-      if (file.size > 5 * 1024 * 1024) {
-        setError("File size must be less than 5MB per image");
-        return false;
-      }
-      if (!file.type.startsWith("image/")) {
-        setError("Please select only image files");
-        return false;
-      }
-      return true;
-    });
-
-    setImages(validFiles);
-    const previews = validFiles.map(file => URL.createObjectURL(file));
-    setPreviewUrls(previews);
+    setImages(files);
+    setPreviewUrls(files.map((file) => URL.createObjectURL(file)));
+    setInvalidImages(false);
     setError("");
   };
 
@@ -49,26 +54,39 @@ export function AddHouseForm({ onSubmit, onCancel, initialValues }: AddHouseForm
     const uploadedUrls: string[] = [];
 
     for (const image of images) {
-      const reader = new FileReader();
-
-      await new Promise<void>((resolve, reject) => {
-        reader.onload = () => {
-          if (typeof reader.result !== "string") {
-            reject(new Error("Failed to read image"));
-            return;
-          }
-          uploadedUrls.push(reader.result);
-          resolve();
-        };
-        reader.onerror = () => reject(new Error("Failed to read image"));
-        reader.readAsDataURL(image);
+      if (!import.meta.env.DEV) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === "string") resolve(reader.result);
+            else reject(new Error("Failed to read image."));
+          };
+          reader.onerror = () => reject(new Error("Failed to read image."));
+          reader.readAsDataURL(image);
+        });
+        uploadedUrls.push(dataUrl);
+        continue;
+      }
+      const response = await fetch("/__local-image-upload", {
+        method: "POST",
+        headers: { "Content-Type": image.type },
+        body: image,
       });
+      if (!response.ok) {
+        throw new Error("Could not save the image. Use the local development server and try again.");
+      }
+      const result: unknown = await response.json();
+      if (!result || typeof result !== "object" || !("url" in result) || typeof result.url !== "string" || !result.url.startsWith("/images/uploads/")) {
+        throw new Error("The image server returned an invalid response.");
+      }
+      uploadedUrls.push(result.url);
     }
 
     return uploadedUrls;
   };
 
   const onFormSubmit = async (data: NewHouseData) => {
+    if (invalidImages) return;
     setLoading(true);
     setError("");
 
@@ -84,7 +102,7 @@ export function AddHouseForm({ onSubmit, onCancel, initialValues }: AddHouseForm
       setImages([]);
       setPreviewUrls([]);
     } catch (err) {
-      setError("Failed to submit form. Please try again.");
+      setError(err instanceof Error ? err.message : "Failed to submit form. Please try again.");
       console.error("Submit error:", err);
     } finally {
       setLoading(false);
@@ -197,7 +215,7 @@ export function AddHouseForm({ onSubmit, onCancel, initialValues }: AddHouseForm
             id="property-images"
             type="file"
             multiple
-            accept="image/*"
+            accept={import.meta.env.DEV ? "image/jpeg,image/png,image/gif,image/webp" : "image/*"}
             onChange={handleImagesChange}
             disabled={loading}
             className="w-full"
@@ -205,7 +223,7 @@ export function AddHouseForm({ onSubmit, onCancel, initialValues }: AddHouseForm
           <p className="text-xs text-gray-500 mt-2">
             {images.length > 0
               ? `${images.length} image(s) selected`
-              : "Click to upload or drag and drop"}
+              : import.meta.env.DEV ? "Choose JPEG, PNG, GIF or WebP images (up to 5 MB each)." : "Choose images (up to 5 MB each)."}
           </p>
           {initialValues?.imageUrls?.length && images.length === 0 ? (
             <p className="mt-2 text-xs text-gray-500">
