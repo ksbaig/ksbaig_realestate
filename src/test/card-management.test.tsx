@@ -11,6 +11,8 @@ import { SaleListings } from "@/components/SaleListings";
 import { ConstructionPage } from "@/components/ConstructionPage";
 import { AdminStatus } from "@/components/AdminStatus";
 
+vi.mock("@/lib/sale-sheet-images", () => ({ loadSaleSheetImages: vi.fn().mockResolvedValue({}) }));
+
 afterEach(() => {
   cleanup();
   localStorage.clear();

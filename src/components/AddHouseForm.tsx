@@ -11,9 +11,10 @@ interface AddHouseFormProps {
   onSubmit: (data: NewHouseData & { imageUrls?: string[] }) => void;
   onCancel: () => void;
   initialValues?: NewHouseData;
+  allowImageUpload?: boolean;
 }
 
-export function AddHouseForm({ onSubmit, onCancel, initialValues }: AddHouseFormProps) {
+export function AddHouseForm({ onSubmit, onCancel, initialValues, allowImageUpload = true }: AddHouseFormProps) {
   const { register, handleSubmit, formState: { errors }, reset } = useForm<NewHouseData>({
     defaultValues: initialValues ?? {},
   });
@@ -208,7 +209,7 @@ export function AddHouseForm({ onSubmit, onCancel, initialValues }: AddHouseForm
         />
       </div>
 
-      <div>
+      {allowImageUpload && <div>
         <label htmlFor="property-images" className="block text-sm font-semibold mb-2">Upload Images</label>
         <div className="border-2 border-dashed rounded-lg p-4">
           <input
@@ -231,7 +232,7 @@ export function AddHouseForm({ onSubmit, onCancel, initialValues }: AddHouseForm
             </p>
           ) : null}
         </div>
-      </div>
+      </div>}
 
       {previewUrls.length > 0 && (
         <div>

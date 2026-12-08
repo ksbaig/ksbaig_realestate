@@ -51,8 +51,15 @@ storage. Shared production uploads require an authenticated backend and durable
 storage.
 
 The six properties in `src/components/SaleListings.tsx` are explicitly labelled
-fictional demos with placeholder images and sample prices, not live inventory.
-No third-party reference listings or photos are published. Replace the demo data
+fictional demos with sample prices, not live inventory. Their photos are read
+when the page opens from the `sale` tab of the configured Google spreadsheet:
+`sale_id` values `id1` through `id6` correspond to demo cards 1 through 6,
+and `url` contains a Google Drive file sharing link. Share the sheet and each
+photo with anyone with the link as a viewer; this makes them publicly accessible.
+Reload the page after changing the sheet. A missing row, inaccessible sheet, or
+failed photo displays an error. Demo photos are managed in the sheet, not the
+browser's edit form; browser-added listings keep their own images. These photos
+do not verify the fictional listing details. Replace the demo data
 with approved property details and photos before launch; then update the demo
 notices and the `noindex, nofollow` metadata in `src/routes/sale.tsx`.
 

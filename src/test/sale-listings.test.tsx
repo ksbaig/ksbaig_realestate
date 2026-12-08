@@ -5,10 +5,17 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RentListings } from "@/components/RentListings";
 import { SaleListings } from "@/components/SaleListings";
 import { AdminStatus } from "@/components/AdminStatus";
+import { loadSaleSheetImages } from "@/lib/sale-sheet-images";
+
+vi.mock("@/lib/sale-sheet-images", () => ({ loadSaleSheetImages: vi.fn() }));
+
+beforeEach(() => {
+  vi.mocked(loadSaleSheetImages).mockResolvedValue({});
+});
 
 afterEach(() => {
   cleanup();
@@ -34,7 +41,53 @@ function resultTitles() {
     .map((card) => within(card).getByRole("heading", { level: 3 }).textContent);
 }
 
+function addStoredHome() {
+  localStorage.setItem("ksbaig_sale_properties", JSON.stringify([{
+    id: "custom-1", title: "Custom home", price: 85000, area: 3,
+    bedrooms: 3, bathrooms: 2, createdAt: "2026-01-01",
+  }]));
+}
+
 describe("Sale listings", () => {
+  it("uses sheet photos for demo cards and keeps photos on browser-added listings", async () => {
+    vi.mocked(loadSaleSheetImages).mockResolvedValue({
+      "demo-1": "https://drive.google.com/thumbnail?id=first&sz=w1600",
+      "demo-2": "https://drive.google.com/thumbnail?id=second&sz=w1600",
+    });
+    addStoredHome();
+    const stored = JSON.parse(localStorage.getItem("ksbaig_sale_properties")!);
+    stored[0].imageUrls = ["/custom.png"];
+    localStorage.setItem("ksbaig_sale_properties", JSON.stringify(stored));
+    await renderListings();
+    expect(await screen.findByRole("img", { name: "3 Marla Family Home" })).toHaveAttribute("src", "https://drive.google.com/thumbnail?id=first&sz=w1600");
+    expect(screen.getByRole("img", { name: "5 Marla Spacious Home" })).toHaveAttribute("src", "https://drive.google.com/thumbnail?id=second&sz=w1600");
+    expect(screen.getByRole("img", { name: "Custom home" })).toHaveAttribute("src", "/custom.png");
+  });
+
+  it("reports sheet failures while keeping listings available", async () => {
+    vi.mocked(loadSaleSheetImages).mockRejectedValue(new Error("Unavailable"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderListings();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load sale photos");
+    expect(screen.getAllByRole("article")).toHaveLength(6);
+  });
+
+  it("keeps sheet photos separate from browser edits and reports image failures", async () => {
+    sessionStorage.setItem("ksbaig_admin_session", "authenticated");
+    vi.mocked(loadSaleSheetImages).mockResolvedValue({
+      "demo-1": "https://drive.google.com/thumbnail?id=first&sz=w1600",
+    });
+    await renderListings();
+    const image = await screen.findByRole("img", { name: "3 Marla Family Home" });
+    fireEvent.error(image);
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be loaded from Google Drive");
+    fireEvent.click(screen.getByRole("button", { name: "Hide 3 Marla Family Home from public" }));
+    expect(JSON.parse(localStorage.getItem("ksbaig_sale_demo_changes")!)["demo-1"].imageUrls).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Edit 3 Marla Family Home" }));
+    expect(screen.queryByLabelText("Upload Images")).not.toBeInTheDocument();
+    expect(screen.getByText(/photo is managed in the Google sale sheet/)).toBeVisible();
+  });
+
   it("filters demo homes by name, size and location, ignoring case and surrounding whitespace", async () => {
     await renderListings();
     expect(screen.getByText("Demo listings only.")).toBeVisible();
@@ -156,6 +209,7 @@ describe("Sale listings", () => {
 
   it("saves an uploaded image URL and displays it after reopening the listings", async () => {
     sessionStorage.setItem("ksbaig_admin_session", "authenticated");
+    addStoredHome();
     const url = "/images/uploads/12345678-1234-4123-8123-123456789abc.png";
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ url }) });
     vi.stubGlobal("fetch", fetchMock);
@@ -164,23 +218,24 @@ describe("Sale listings", () => {
       revokeObjectURL: vi.fn(),
     }));
     await renderListings();
-    fireEvent.click(screen.getByRole("button", { name: "Edit 3 Marla Family Home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Custom home" }));
     const image = new File(["image"], "home.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Upload Images"), { target: { files: [image] } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/__local-image-upload", {
       method: "POST", headers: { "Content-Type": "image/png" }, body: image,
     }));
-    await waitFor(() => expect(JSON.parse(localStorage.getItem("ksbaig_sale_demo_changes")!)["demo-1"].imageUrls).toEqual([url]));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("ksbaig_sale_properties")!)[0].imageUrls).toEqual([url]));
     cleanup();
     await renderListings();
-    const card = screen.getByRole("heading", { name: "3 Marla Family Home" }).closest("article")!;
+    const card = screen.getByRole("heading", { name: "Custom home" }).closest("article")!;
     expect(within(card).getByRole("img")).toHaveAttribute("src", url);
   });
 
   it("stores images in the browser in production without calling the local upload server", async () => {
     vi.stubEnv("DEV", false);
     sessionStorage.setItem("ksbaig_admin_session", "authenticated");
+    addStoredHome();
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("URL", Object.assign(class extends URL {}, {
@@ -188,17 +243,18 @@ describe("Sale listings", () => {
       revokeObjectURL: vi.fn(),
     }));
     await renderListings();
-    fireEvent.click(screen.getByRole("button", { name: "Edit 3 Marla Family Home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Custom home" }));
     fireEvent.change(screen.getByLabelText("Upload Images"), {
       target: { files: [new File(["image"], "home.png", { type: "image/png" })] },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(JSON.parse(localStorage.getItem("ksbaig_sale_demo_changes")!)["demo-1"].imageUrls[0]).toMatch(/^data:image\/png;base64,/));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("ksbaig_sale_properties")!)[0].imageUrls[0]).toMatch(/^data:image\/png;base64,/));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("does not save the property when an image upload fails", async () => {
     sessionStorage.setItem("ksbaig_admin_session", "authenticated");
+    addStoredHome();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
     vi.stubGlobal("URL", Object.assign(class extends URL {}, {
       createObjectURL: vi.fn(() => "blob:preview"),
@@ -206,7 +262,7 @@ describe("Sale listings", () => {
     }));
     vi.spyOn(console, "error").mockImplementation(() => {});
     await renderListings();
-    fireEvent.click(screen.getByRole("button", { name: "Edit 3 Marla Family Home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Custom home" }));
     fireEvent.change(screen.getByLabelText("Upload Images"), {
       target: { files: [new File(["image"], "home.png", { type: "image/png" })] },
     });

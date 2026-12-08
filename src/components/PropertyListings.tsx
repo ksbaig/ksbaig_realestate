@@ -23,6 +23,7 @@ type PropertyListingsProps = {
   priceSuffix?: string;
   listingMode?: "Buy" | "Rent";
   properties: DemoProperty[];
+  onImageError?: (property: DemoProperty) => void;
   adminControls?: {
     onEdit: (property: DemoProperty) => void;
     onDelete: (property: DemoProperty) => void;
@@ -48,6 +49,7 @@ export function PropertyListings({
   listingMode = "Buy",
   properties: demoProperties,
   adminControls,
+  onImageError,
 }: PropertyListingsProps) {
   const [query, setQuery] = useState("");
   const [propertyType, setPropertyType] = useState("Any Type");
@@ -140,7 +142,7 @@ export function PropertyListings({
         </p>
         <p className="mt-6 rounded-2xl border bg-secondary p-4 text-sm leading-relaxed text-secondary-foreground">
           <strong>Demo listings only.</strong> These homes, prices and specifications are fictional
-          examples, not available properties. Images are placeholders. Contact KS Big Real Estate
+          examples, not available properties. Images may not represent the listed homes. Contact KS Big Real Estate
           for current availability and prices.
         </p>
 
@@ -343,6 +345,7 @@ export function PropertyListings({
                       <img
                         src={property.imageUrls[0]}
                         alt={property.title}
+                        onError={() => onImageError?.(property)}
                         className="absolute inset-0 h-full w-full object-cover"
                       />
                     ) : (

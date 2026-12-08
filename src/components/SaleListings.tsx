@@ -19,6 +19,7 @@ import {
   type StoredProperty,
 } from "@/lib/storage";
 import { isAdminAuthenticated, useAdminAuthenticated } from "@/lib/admin-auth";
+import { loadSaleSheetImages } from "@/lib/sale-sheet-images";
 
 const demoProperties: DemoProperty[] = [
   { id: "demo-1", title: "3 Marla Family Home", price: 8500000, area: 3, bedrooms: 3, bathrooms: 3 },
@@ -35,6 +36,18 @@ export function SaleListings() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<DemoProperty | null>(null);
+  const [sheetImages, setSheetImages] = useState<Record<string, string>>({});
+  const [imageError, setImageError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadSaleSheetImages(controller.signal).then(setSheetImages).catch((loadError: unknown) => {
+      if (controller.signal.aborted) return;
+      console.error("Could not load sale images from Google Sheets:", loadError);
+      setImageError("Could not load sale photos from Google Sheets. Check the sheet and Drive sharing settings, then reload.");
+    });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     function loadProperties() {
@@ -134,18 +147,31 @@ export function SaleListings() {
   return (
     <div>
       {error && <p role="alert" className="bg-destructive/10 p-4 text-center text-destructive">{error}</p>}
+      {imageError && <p role="alert" className="bg-destructive/10 p-4 text-center text-destructive">{imageError}</p>}
       {loaded ? (
         <PropertyListings
           heading="Houses for Sale"
           idPrefix="sale"
           kindLabel="Residential / sale demo"
           priceCaption="Sample price"
-          properties={properties}
+          properties={properties.map((property) => {
+            if (!property.id.startsWith("demo-")) return property;
+            const image = sheetImages[property.id];
+            return { ...property, imageUrls: image ? [image] : [] };
+          })}
+          onImageError={(property) => {
+            if (property.id.startsWith("demo-")) {
+              setImageError("A sale photo could not be loaded from Google Drive. Check its sharing settings.");
+            }
+          }}
           {...(isAdmin && {
             adminControls: {
-              onEdit: setEditing,
+              onEdit: (property) => setEditing(properties.find((item) => item.id === property.id) ?? null),
               onDelete: handleDelete,
-              onToggleVisibility: handleToggleVisibility,
+              onToggleVisibility: (property) => {
+                const original = properties.find((item) => item.id === property.id);
+                if (original) handleToggleVisibility(original);
+              },
             },
           })}
         />
@@ -157,13 +183,16 @@ export function SaleListings() {
           <AlertDialogHeader>
             <AlertDialogTitle>Edit Property</AlertDialogTitle>
             <AlertDialogDescription>
-              Update this property in this browser. Choose new images only if you want to replace the existing ones.
+              {editing?.id.startsWith("demo-")
+                ? "Update this property in this browser. Its photo is managed in the Google sale sheet."
+                : "Update this property in this browser. Choose new images only if you want to replace the existing ones."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {editing && (
             <AddHouseForm
               key={editing.id}
               initialValues={editing}
+              allowImageUpload={!editing.id.startsWith("demo-")}
               onSubmit={handleEdit}
               onCancel={() => setEditing(null)}
             />
